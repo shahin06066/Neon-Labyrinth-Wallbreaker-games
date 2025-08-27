@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Neon Labyrinth Wallbreaker</title>
+
+<style>
+  body { margin:0; background:#000; overflow:hidden; }
+  canvas { display:block; margin:auto; background:#000; }
+</style>
+
+</head>
+<body>
+<canvas id="gameCanvas"></canvas>
+
+<script>
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d");
+canvas.width = window.innerWidth;
+canvas.height = window.innerHeight;
+let paddle = {x:canvas.width/2-60, y:canvas.height-40, w:120, h:15, speed:12};
+let balls = [{x:canvas.width/2, y:canvas.height-60, r:8, dx:4, dy:-4, fire:false, slow:false}];
+const brickCol = 15;
+const brickW = Math.floor(canvas.width/brickCol)-10;
+const brickH = 20;
+const brickPadding = 10;
+let bricks = [];
+let powerups = [];
+let score = 0;
+const powerupTypes = ["expand","shrink","multi","fire","bomb","slow"];
+function initLabyrinth(rows=6){
+  bricks = [];
+  for(let r=0;r<rows;r++){
+    let gapIndex = Math.floor(Math.random()*brickCol);
+    for(let c=0;c<brickCol;c++){
+      if(c===gapIndex) continue; // create a tunnel
+      bricks.push({
+        x:c*(brickW+brickPadding)+5,
+        y:60+r*(brickH+brickPadding),
+        w:brickW,
+        h:brickH,
+        strength:Math.floor(Math.random()*3)+1,
+        alive:true
+      });
+    }
+  }
+}
+initLabyrinth();
+canvas.addEventListener("mousemove",e=>{paddle.x=e.clientX-paddle.w/2; if(paddle.x<0)paddle.x=0; if(paddle.x+paddle.w>canvas.width)paddle.x=canvas.width-paddle.w;});
+function drawPaddle(){ctx.shadowBlur=20; ctx.shadowColor="#0ff"; ctx.fillStyle="black"; ctx.strokeStyle="#0ff"; ctx.lineWidth=3; ctx.fillRect(paddle.x,paddle.y,paddle.w,paddle.h); ctx.strokeRect(paddle.x,paddle.y,paddle.w,paddle.h);}
+function drawBalls(){balls.forEach(b=>{ctx.beginPath(); ctx.arc(b.x,b.y,b.r,0,Math.PI*2); ctx.fillStyle=b.fire?"#f00":"#ff0"; ctx.fill(); ctx.shadowBlur=15; ctx.shadowColor=ctx.fillStyle; ctx.closePath();});}
+function drawBricks(){bricks.forEach(b=>{if(b.alive){ctx.beginPath(); ctx.rect(b.x,b.y,b.w,b.h); ctx.strokeStyle=b.strength==1?"#0ff":b.strength==2?"#ff0":"#f0f"; ctx.shadowBlur=15; ctx.shadowColor=ctx.strokeStyle; ctx.stroke(); ctx.closePath();}});}
+function drawPowerups(){powerups.forEach(p=>{ctx.beginPath(); ctx.arc(p.x,p.y,10,0,Math.PI*2); ctx.fillStyle=p.color; ctx.fill(); ctx.closePath();});}
+function moveBalls(){
+  balls.forEach((b,i)=>{
+    b.x+=b.dx; b.y+=b.dy;
+    if(b.x+b.r>canvas.width||b.x-b.r<0)b.dx*=-1;
+    if(b.y-b.r<0)b.dy*=-1;
+    if(b.y+b.r>canvas.height){balls.splice(i,1); if(balls.length===0) resetGame();}
+    if(b.y+b.r>paddle.y && b.x>paddle.x && b.x<paddle.x+paddle.w) b.dy=-Math.abs(b.dy);
+  });
+}
+function resetGame(){balls=[{x:canvas.width/2,y:canvas.height-60,r:8,dx:4,dy:-4,fire:false,slow:false}]; paddle.w=120; powerups=[]; score=0; initLabyrinth();}
+function checkCollisions(){
+  balls.forEach(ball=>{
+    bricks.forEach(b=>{
+      if(b.alive && ball.x>b.x && ball.x<b.x+b.w && ball.y-ball.r<b.y+b.h && ball.y+ball.r>b.y){
+        if(!ball.fire) ball.dy*=-1; b.strength--; if(b.strength<=0)b.alive=false;
+        score++; let count=Math.floor(Math.random()*5);
+        for(let i=0;i<count;i++) spawnPowerup(b.x+b.w/2,b.y+b.h/2);
+      }
+    });
+  });
+  const aliveBricks = bricks.filter(b=>b.alive).length;
+  if(aliveBricks<=10) addRows(2);
+}
+function spawnPowerup(x,y){const type = powerupTypes[Math.floor(Math.random()*powerupTypes.length)]; const colors={expand:"#0f0",shrink:"#f0f",multi:"#0ff",fire:"#f00",bomb:"#f80",slow:"#ff0"}; powerups.push({x,y,dy:2,type,color:colors[type]});}
+function movePowerups(){powerups.forEach((p,i)=>{p.y+=p.dy; if(p.y>canvas.height) powerups.splice(i,1); if(p.y>paddle.y && p.x>paddle.x && p.x<paddle.x+paddle.w){applyPowerup(p.type); powerups.splice(i,1);}});}
+function applyPowerup(type){
+  if(type==="expand") paddle.w+=40;
+  else if(type==="shrink") paddle.w=Math.max(60,paddle.w-40);
+  else if(type==="multi"){ let newBalls=[]; balls.forEach(b=>{newBalls.push({x:b.x,y:b.y,r:8,dx:4,dy:-4,fire:false}); newBalls.push({x:b.x,y:b.y,r:8,dx:-4,dy:-4,fire:false});}); balls=balls.concat(newBalls);}
+  else if(type==="fire") balls.forEach(b=>b.fire=true);
+  else if(type==="bomb"){bricks.forEach(brick=>{if(brick.alive && Math.abs(brick.x-paddle.x)<150 && Math.abs(brick.y-paddle.y)<150) brick.alive=false;});}
+  else if(type==="slow") balls.forEach(b=>{if(!b.slow){b.dx/=1.5;b.dy/=1.5;b.slow=true; setTimeout(()=>{b.dx*=1.5;b.dy*=1.5;b.slow=false;},5000);}});
+}
+function addRows(rows){
+  let maxY = Math.max(...bricks.map(b=>b.y));
+  for(let r=0;r<rows;r++){
+    let gapIndex = Math.floor(Math.random()*brickCol);
+    for(let c=0;c<brickCol;c++){
+      if(c===gapIndex) continue;
+      bricks.push({x:c*(brickW+brickPadding)+5, y:maxY+(r+1)*(brickH+brickPadding), w:brickW, h:brickH, strength:Math.floor(Math.random()*3)+1, alive:true});
+    }
+  }
+}
+function drawScore(){ctx.font="20px monospace"; ctx.fillStyle="#0ff"; ctx.fillText("Score: "+score,20,30);}
+function loop(){ctx.clearRect(0,0,canvas.width,canvas.height); drawPaddle(); drawBalls(); drawBricks(); drawPowerups(); drawScore(); moveBalls(); checkCollisions(); movePowerups(); requestAnimationFrame(loop);}
+loop();
+</script>
+</body>
+</html>
